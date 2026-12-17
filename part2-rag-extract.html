@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Excel×RAG 実践ガイド【第 2 回】RAG に入れる Excel は PDF にせず直接読むべきか：計算値・表示書式・結合セルの検証</title>
+<style>
+:root{--fg:#1f2933;--muted:#5b6770;--line:#d9dee5;--accent:#154763;--bg-code:#f5f7f9}
+*{box-sizing:border-box}
+body{margin:0;color:var(--fg);background:#fff;font:16px/1.85 "Noto Sans CJK JP","Hiragino Sans","Yu Gothic",sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 18px 80px}
+h1{font-size:1.6rem;line-height:1.45;margin:.4em 0 1em}
+h2{font-size:1.3rem;margin:2.4em 0 .8em;padding-bottom:.25em;border-bottom:2px solid var(--accent)}
+h3{font-size:1.08rem;margin:2em 0 .6em}
+p,li{overflow-wrap:anywhere}
+a{color:#0b5c8a}
+code{font-family:"Noto Sans Mono CJK JP",ui-monospace,monospace;font-size:.88em;background:var(--bg-code);padding:.1em .3em;border-radius:3px}
+pre{background:var(--bg-code);border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow-x:auto;line-height:1.55}
+pre code{background:none;padding:0;font-size:.82rem}
+.tablewrap{overflow-x:auto;margin:1em 0}
+table{border-collapse:collapse;font-size:.88rem;min-width:100%}
+th,td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}
+th{background:#eef3f7;white-space:nowrap}
+figure{margin:1.2em 0;text-align:center}
+figure img{max-width:100%;height:auto;border:1px solid var(--line);background:#fff}
+figcaption{font-size:.85rem;color:var(--muted);margin-top:.3em}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:1.2em 0}
+.pair figure{margin:0}
+@media (max-width:600px){.pair{grid-template-columns:1fr}body{font-size:15px}}
+.note{font-size:.85rem;color:var(--muted);margin:.4em 0 1.2em}
+.tag{display:inline-block;font-size:.72rem;line-height:1.5;padding:0 .45em;margin-right:.25em;border-radius:3px;font-weight:700;vertical-align:.1em}
+.tag.official{background:#e3edf9;color:#1d4f91}
+.tag.measured{background:#e1f3ea;color:#1c6b43}
+.tag.guess{background:#fbeedd;color:#8a4b0f}
+
+.series{font-size:.92rem;color:#334155;background:#f3f6f9;border-left:4px solid var(--accent);padding:.7em 1em;margin:1em 0 1.6em;border-radius:0 6px 6px 0}
+figure{margin:1.8em 0;padding:.85em;background:#fafbfd;border:1px solid var(--line);border-radius:8px;text-align:center}
+figure .fig-title{margin:0 0 .65em;padding:.42em .8em;background:#edf3f8;color:#123850;border-left:4px solid var(--accent);font-size:.93rem;font-weight:700;text-align:left;border-radius:0 5px 5px 0;line-height:1.45}
+figure img{display:block;margin:0 auto;max-width:100%;height:auto;border:1px solid #d0d7de;border-radius:4px;background:#fff}
+figcaption{font-size:.84rem;color:var(--muted);margin-top:.55em;text-align:left;line-height:1.6}
+.callout{background:#f0f7f4;border-left:4px solid #1c6b43;padding:.85em 1.1em;margin:1.2em 0;border-radius:0 6px 6px 0}
+.callout p{margin:.35em 0}
+.callout p:first-child{margin-top:0}
+.callout p:last-child{margin-bottom:0}
+@media (max-width:600px){figure{padding:.6em}figure .fig-title{font-size:.86rem}}
+</style>
+</head>
+<body>
+<main>
+<h1>Excel×RAG 実践ガイド【第 2 回】RAG に入れる Excel は PDF にせず直接読むべきか：計算値・表示書式・結合セルの検証</h1>
+<p class="series">シリーズ「Excel×RAG 実践ガイド」の第 2 回です。<br>第 1 回：<a href="part1-excel-pdf.html">印刷前提でない Excel を PDF にするとどう崩れるか</a> ／ 第 3 回：<a href="part3-images-charts.html">Excel の画像・グラフ・吹き出しを正しい行に紐づける</a></p>
+<p><a href="part1-excel-pdf.html">第 1 回</a> のとおり、Excel を PDF にしてから文字起こししようとすると、設定を工夫しても余白だらけのページや分断が残ります。RAG に渡す表データなら、PDF を経由せず Excel から直接読み込むほうが速く、ページの境目で列見出しや品番が切れる問題も起きません。</p>
+<p>ただし直接読む方式にも、数式の計算値・表示書式・複雑な結合セルという別の課題があります。ここでは <a href="https://www.libreoffice.org/discover/calc/">LibreOffice Calc</a>（無料の表計算ソフト。以下 Calc）などと組み合わせて、どこまで直接読み込みで解決できるかを整理します。</p>
+<h2>PDF にせず直接読むと何が変わるか</h2>
+<p>第 1 回と同じ 6 シートを、PDF を通さずに次の 3 ツールで読み比べました。</p>
+<ul>
+<li><a href="https://openpyxl.readthedocs.io/">openpyxl</a>：Excel ファイル（<code>.xlsx</code>）を Python から直接読み書きするライブラリ。セルの値・座標・結合範囲・非表示の設定を取得できます。</li>
+<li><a href="https://github.com/microsoft/markitdown">MarkItDown</a>：Excel や Word、PDF などを生成 AI 向けの Markdown 形式に変換するライブラリ。</li>
+<li><a href="https://docs.unstructured.io/">Unstructured</a>：さまざまな形式の文書からテキストや表を抽出するオープンソースのライブラリ。</li>
+</ul>
+<figure>
+<p class="fig-title">横長の台帳は PDF にすると品番が消え、直接読むと残る</p>
+<img src="img/v3/p2-direct-vs-pdf.png" alt="横長の台帳の PDF 2 ページ目では品番が消えて数字だけが並ぶのに対し、openpyxl で直接読むとセル・品番・列見出しが値ごとに付くことを矢印で対比した図">
+<figcaption>PDF では別ページへ飛ぶと行キーが消えますが、直接読めば元の座標・品番・列見出しがすべての値に付きます。</figcaption>
+</figure>
+<div class="tablewrap"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th style="text-align:right">セル一致</th>
+<th style="text-align:right">非表示・範囲外の漏れ</th>
+<th style="text-align:right">処理時間</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>自作（openpyxl）</td>
+<td style="text-align:right">100%</td>
+<td style="text-align:right">なし</td>
+<td style="text-align:right">約 0.5 秒</td>
+</tr>
+<tr>
+<td>MarkItDown</td>
+<td style="text-align:right">72.8%（数値は 100%）</td>
+<td style="text-align:right">あり</td>
+<td style="text-align:right">約 2.6 秒</td>
+</tr>
+<tr>
+<td>Unstructured</td>
+<td style="text-align:right">100%</td>
+<td style="text-align:right">あり</td>
+<td style="text-align:right">約 0.4 秒</td>
+</tr>
+</tbody>
+</table></div>
+<p>自作の openpyxl 抽出では値ごとに座標と見出しを保て、処理時間も PDF 化より大幅に短くなります。なお MarkItDown の一致率が下がるのは整数が小数表記（<code>.0</code>）に変わるためです。</p>
+<h3>見落としやすい非表示・印刷範囲外の漏れ</h3>
+<figure>
+<p class="fig-title">非表示と印刷範囲外の値はそのまま渡すと漏れる</p>
+<img src="img/v3/p2-hidden-leak.png" alt="元のシートの非表示の行・列、印刷範囲外のセル、非表示シートを示し、MarkItDown にそのまま渡すと RAG に混入し、openpyxl で事前に外すと漏れがなくなる対比図">
+<figcaption>原本をそのまま変換ツールへ渡すと、画面に出ないはずの値が RAG に混入します。</figcaption>
+</figure>
+<p>MarkItDown や Unstructured に原本をそのまま渡すと、非表示の行・列・シートや印刷範囲外の値が混ざり込みます。読む前に非表示設定と印刷範囲を判定して外せば、漏れを防げます。</p>
+<h2>計算値と表示書式を画面どおりに取れるか</h2>
+<p>Calc を使わず openpyxl だけで直接読もうとすると、次の 2 つの壁に突き当たります。</p>
+<ul>
+<li>数式の値の問題：計算結果（キャッシュ）が保存されていない数式は空になり、古いキャッシュが残った数式は誤った過去の値が返ります。</li>
+<li>表示書式の問題：和暦・通貨・マイナス記号・パーセントなどの書式が外れ、生の数値や日付文字列がそのまま出てしまいます。</li>
+</ul>
+<p>そこで Calc を使い、FODS（Calc が書き出せる XML 1 枚の表計算形式。計算済みの値と表示文字列を保持）や <a href="https://api.libreoffice.org/">UNO</a>（Calc を外部プログラムから自動操作する公式の仕組み）経由で取り出す方法と比べました。</p>
+<figure>
+<p class="fig-title">計算値と書式はそのまま読むと崩れ、Calc で保たれる</p>
+<img src="img/v3/p2-formats-arrows-1.png" alt="元のシートの和暦・単価・数量・桁・達成率の各セルから、左へ openpyxl でそのまま読んだ結果、右へ Calc 常に再計算→FODS の結果へ矢印を引いた比較図">
+<figcaption>数式や表示書式、列幅不足で PDF では「###」になる桁あふれも、Calc→FODS ならそのまま取り出せます。</figcaption>
+</figure>
+<div class="tablewrap"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>画面どおりの一致</th>
+<th>弱点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>openpyxl で原本を読む</td>
+<td>低い</td>
+<td>空の数式は空になり、表示書式も付かない</td>
+</tr>
+<tr>
+<td>Calc で再計算・再保存して openpyxl</td>
+<td>中程度</td>
+<td>計算値は戻るが生の値のまま</td>
+</tr>
+<tr>
+<td>Calc で FODS に変換して読む（常に再計算）</td>
+<td>ほぼ一致</td>
+<td>条件付き書式の記号など一部は落ちる</td>
+</tr>
+<tr>
+<td>UNO で Calc から文字列を取る（日本語ロケール固定）</td>
+<td>ほぼ一致</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>PDF の文字（常に再計算）</td>
+<td>高い</td>
+<td>列幅不足の数値が「###」になる</td>
+</tr>
+</tbody>
+</table></div>
+<p>Calc（常に再計算）から FODS や UNO を通せば、自前で書式変換を書かずに数式・表示書式・桁あふれまで画面どおりの文字列を取得できます。ただし、条件付き書式で添えた記号など一部対応していない機能もあるため、そこだけは把握しておく必要があります。</p>
+<h3>古いキャッシュとロケールの注意点</h3>
+<figure>
+<p class="fig-title">古い計算結果が残ったセルは Calc の「常に再計算」で読む</p>
+<img src="img/v3/p2-formats-arrows-2.png" alt="古い保存値が残った数式セルに対し、openpyxl や Calc 既定設定では古い値が残り、Calc の常に再計算を有効にすると正しい値に戻る図">
+<figcaption>Calc の既定設定はキャッシュが空の数式しか再計算しません。読み込み時に「常に再計算」を有効にします。</figcaption>
+</figure>
+<ul>
+<li>古いキャッシュ：すでに保存値がある数式は Calc の既定設定では再計算されないため、「常に再計算」を有効にします。</li>
+<li>UNO のロケール：UNO 経由で Calc を起動するときはロケールを日本語（<code>ja-JP</code>）に固定しないと、曜日表記などが英語に変わります。</li>
+</ul>
+<h2>結合セル・小計・隣接する表はどこまで復元できるか</h2>
+<p>3 段見出し・縦結合のカテゴリ・横結合の小計・総合計・空行なしで接する別の表を 1 シートにまとめたケースで、列見出しと行ラベルの復元を比べました。比較には <a href="https://docling-project.github.io/docling/">Docling</a>（Excel や PDF を AI 向けの構造データへ変換するオープンソースライブラリ）も加えています。</p>
+<figure>
+<p class="fig-title">結合したセルはプログラムで読むと空欄になる</p>
+<img src="img/v3/p2-merge-step1-structure.png" alt="Excel の画面の縦結合と小計行の横結合に対し、プログラムでセルを読むと結合の左上以外がすべて空になる構造を示した図">
+<figcaption>プログラムで読むと結合セルは左上以外が空欄になり、明細行の空欄と小計行の空欄が区別できなくなります。</figcaption>
+</figure>
+<div class="tablewrap"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>復元の結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>結合を無視して読む</td>
+<td>ほぼ崩れる</td>
+</tr>
+<tr>
+<td>空欄を上の値で埋める</td>
+<td>明細は戻るが、小計・計が全滅</td>
+</tr>
+<tr>
+<td>結合範囲だけを補う</td>
+<td>小計・計まで正しく戻る</td>
+</tr>
+<tr>
+<td>結合範囲を補い、表の境目を見つける</td>
+<td>隣接する別の表まで分離できる</td>
+</tr>
+<tr>
+<td>MarkItDown・Unstructured・PDF の表検出</td>
+<td>大半が崩れる</td>
+</tr>
+</tbody>
+</table></div>
+<figure>
+<p class="fig-title">上の値で埋める失敗と、結合範囲だけを埋める正解の比較</p>
+<img src="img/v3/p2-merge-fill-compare.png" alt="空欄をすぐ上の値で埋めると小計行に拠点名が入り込んで壊れるのに対し、Excel が記録している結合範囲の中だけに値を写せば小計・計にも正しいラベルが付く比較図">
+<figcaption>上の値で埋めると小計行に直前の拠点名が流れ込みますが、Excel が記録している結合範囲の中だけに値を写せば、明細も小計・計も正しいラベルが付きます。</figcaption>
+</figure>
+<h2>表データを RAG に入れる手順</h2>
+<p>表データを RAG へ取り込む流れをまとめます。</p>
+<figure>
+<p class="fig-title">表データを RAG に入れる 4 ステップ</p>
+<img src="img/v3/p2-conclusion-all.png" alt="Calc 常に再計算→FODS で数式と表示書式を直し、結合範囲の中だけ補完し、非表示と印刷範囲外を事前に外し、形だけでは決まらない例外だけ人の確認に回す 4 ステップの図">
+<figcaption>数式・書式の取得、結合範囲の補完、見えない値の除外までを自動化し、形だけでは決まらない例外だけ人の確認に回します。</figcaption>
+</figure>
+<p>表データは PDF にせず直接読み込み、上記の 4 ステップを通すことで大半の表を正確に構造化できます。残る写真・承認印・グラフ・吹き出し・矢印といった「セルの外の要素」の扱いと、自動振り分けの判定条件は <a href="part3-images-charts.html">第 3 回</a> で整理します。</p>
+</main>
+</body>
+</html>

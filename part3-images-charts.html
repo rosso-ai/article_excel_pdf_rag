@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Excel×RAG 実践ガイド【第 3 回】Excel の画像・グラフ・吹き出しを正しい行に紐づける：XML 読み込みと振り分け判定</title>
+<style>
+:root{--fg:#1f2933;--muted:#5b6770;--line:#d9dee5;--accent:#154763;--bg-code:#f5f7f9}
+*{box-sizing:border-box}
+body{margin:0;color:var(--fg);background:#fff;font:16px/1.85 "Noto Sans CJK JP","Hiragino Sans","Yu Gothic",sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 18px 80px}
+h1{font-size:1.6rem;line-height:1.45;margin:.4em 0 1em}
+h2{font-size:1.3rem;margin:2.4em 0 .8em;padding-bottom:.25em;border-bottom:2px solid var(--accent)}
+h3{font-size:1.08rem;margin:2em 0 .6em}
+p,li{overflow-wrap:anywhere}
+a{color:#0b5c8a}
+code{font-family:"Noto Sans Mono CJK JP",ui-monospace,monospace;font-size:.88em;background:var(--bg-code);padding:.1em .3em;border-radius:3px}
+pre{background:var(--bg-code);border:1px solid var(--line);border-radius:6px;padding:12px 14px;overflow-x:auto;line-height:1.55}
+pre code{background:none;padding:0;font-size:.82rem}
+.tablewrap{overflow-x:auto;margin:1em 0}
+table{border-collapse:collapse;font-size:.88rem;min-width:100%}
+th,td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}
+th{background:#eef3f7;white-space:nowrap}
+figure{margin:1.2em 0;text-align:center}
+figure img{max-width:100%;height:auto;border:1px solid var(--line);background:#fff}
+figcaption{font-size:.85rem;color:var(--muted);margin-top:.3em}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:1.2em 0}
+.pair figure{margin:0}
+@media (max-width:600px){.pair{grid-template-columns:1fr}body{font-size:15px}}
+.note{font-size:.85rem;color:var(--muted);margin:.4em 0 1.2em}
+.tag{display:inline-block;font-size:.72rem;line-height:1.5;padding:0 .45em;margin-right:.25em;border-radius:3px;font-weight:700;vertical-align:.1em}
+.tag.official{background:#e3edf9;color:#1d4f91}
+.tag.measured{background:#e1f3ea;color:#1c6b43}
+.tag.guess{background:#fbeedd;color:#8a4b0f}
+
+.series{font-size:.92rem;color:#334155;background:#f3f6f9;border-left:4px solid var(--accent);padding:.7em 1em;margin:1em 0 1.6em;border-radius:0 6px 6px 0}
+figure{margin:1.8em 0;padding:.85em;background:#fafbfd;border:1px solid var(--line);border-radius:8px;text-align:center}
+figure .fig-title{margin:0 0 .65em;padding:.42em .8em;background:#edf3f8;color:#123850;border-left:4px solid var(--accent);font-size:.93rem;font-weight:700;text-align:left;border-radius:0 5px 5px 0;line-height:1.45}
+figure img{display:block;margin:0 auto;max-width:100%;height:auto;border:1px solid #d0d7de;border-radius:4px;background:#fff}
+figcaption{font-size:.84rem;color:var(--muted);margin-top:.55em;text-align:left;line-height:1.6}
+.callout{background:#f0f7f4;border-left:4px solid #1c6b43;padding:.85em 1.1em;margin:1.2em 0;border-radius:0 6px 6px 0}
+.callout p{margin:.35em 0}
+.callout p:first-child{margin-top:0}
+.callout p:last-child{margin-bottom:0}
+@media (max-width:600px){figure{padding:.6em}figure .fig-title{font-size:.86rem}}
+</style>
+</head>
+<body>
+<main>
+<h1>Excel×RAG 実践ガイド【第 3 回】Excel の画像・グラフ・吹き出しを正しい行に紐づける：XML 読み込みと振り分け判定</h1>
+<p class="series">シリーズ「Excel×RAG 実践ガイド」の第 3 回（完結編）です。<br>第 1 回：<a href="part1-excel-pdf.html">印刷前提でない Excel を PDF にするとどう崩れるか</a> ／ 第 2 回：<a href="part2-rag-extract.html">RAG に入れる Excel は PDF にせず直接読むべきか</a></p>
+<p><a href="part2-rag-extract.html">第 2 回</a> では表のセル値を直接読む方法を整理しましたが、業務の Excel にはセルの外に貼られた写真・承認印・グラフ・吹き出し・矢印・ノートも多く含まれます。</p>
+<p>これら 8 つの固有パターンを 6 通りの手法で比べたところ、すべてを正しい行へ紐づけられたのは <strong>Excel ファイル（<code>.xlsx</code>）の内部にある XML を直接読む方法（原本 XML）</strong> だけでした。写真やグラフのレイアウト自体も生成 AI や確認画面へ渡したいときは、原本 XML で行を決めてから <a href="https://www.libreoffice.org/discover/calc/">LibreOffice Calc</a>（以下 Calc）の PDF から切り出す組み合わせが有効です。</p>
+<h2>検証した 8 つの固有パターン</h2>
+<p>セルの外にある要素を重複なく整理し、画像の 3 パターンとグラフ・図形・注記の 5 パターン（計 8 パターン）で検証しました。</p>
+<figure>
+<p class="fig-title">セルの外の要素：8 つの固有パターン（画像・グラフ・図形・注記）</p>
+<img src="img/v3/p3-unique-patterns-all.png" alt="画像の 3 パターン（枠内写真と承認印、セルに配置した画像、セルをまたぐ・重なる画像）と、グラフ・図形・注記の 5 パターン（棒グラフ、7 月を指す吹き出し、10 月を指す矢印、テキストボックス、セルのノート）を 1 枚にまとめた図">
+<figcaption>画像の 3 パターンと、グラフ・吹き出し・矢印・テキストボックス・セルのノートの 5 パターンです。</figcaption>
+</figure>
+<h2><code>.xlsx</code> の XML を直接読む仕組み</h2>
+<p><code>.xlsx</code> ファイルの実体は表データ・画像ファイル・図形の配置情報などの XML をまとめた ZIP ファイルです。表と画像・図形は別ファイルに分かれているため、ZIP として開いて座標や参照先を突き合わせることで、どの行に属する要素かを特定できます。</p>
+<figure>
+<p class="fig-title">.xlsx の中身（フォルダツリーと突き合わせ方）</p>
+<img src="img/v3/p3-xlsx-folder-tree.png" alt=".xlsx を ZIP として開いた中の worksheets、drawings、charts、media、comments、richData、metadata のフォルダツリーと、突き合わせ方を並べた図">
+<figcaption>各ファイルに記録された座標や参照 ID を手がかりに、同じ行のセル値へ結びつけます。</figcaption>
+</figure>
+<p>処理の流れは次の疑似コードのように整理できます。</p>
+<pre><code class="language-text"># .xlsx を ZIP として開き、表データと画像・図形を同じ行へ紐づける流れ（疑似コード）
+zip = open_zip(&quot;sample.xlsx&quot;)
+rows = read_sheet_cells(zip[&quot;xl/worksheets/sheet1.xml&quot;])          # 1. 表のセル値を読む
+
+for shape in parse_drawing(zip[&quot;xl/drawings/drawing1.xml&quot;]):      # 2. 図形・画像の配置を読む
+    row = anchor_to_row(shape.from_col_row, shape.to_col_row)     #    左上・右下の座標から行を計算
+    if shape.is_callout:                                          # 3. 吹き出しなら先端の調整値から
+        row = calc_callout_tip_row(shape.bounds, shape.adjust)    #    「実際に指している行」を求める
+    attach_to_row(rows, row, shape.text_or_media_path)            #    該当する行のデータにくっつける
+
+for cell in cells_with_vm(zip[&quot;xl/worksheets/sheet1.xml&quot;]):       # 4. 「セルに配置」画像を解決する
+    img_path = lookup_richdata(zip, cell.vm)                      #    vm 番号 → richData → media/image*.png
+    attach_to_row(rows, cell.row, img_path)
+
+attach_charts(rows, zip[&quot;xl/charts/chart*.xml&quot;])                  # 5. グラフの参照セル範囲を紐づける
+attach_comments(rows, zip[&quot;xl/comments*.xml&quot;])                    # 6. セルのノート（メモ）を紐づける
+</code></pre>
+<p>吹き出しはボックス本体がある行ではなく、XML 内の調整値から先端の座標を計算することで、実際に指している行へ正しく紐づけられます。</p>
+<h2>6 つの方法を比べた結果</h2>
+<p>原本 XML に加え、<a href="https://openpyxl.readthedocs.io/">openpyxl</a>・<a href="https://api.libreoffice.org/">UNO</a>・Calc の HTML 出力・<a href="https://docling-project.github.io/docling/">Docling</a>・PDF だけの計 6 手法で 8 パターンを比べました。</p>
+<figure>
+<p class="fig-title">6 つの方法で 8 つの固有パターンをどこまで取れたか</p>
+<img src="img/v3/p3-six-methods-compare.png" alt="8 つの固有パターンごとに原本 XML、openpyxl、UNO、Calc の HTML、Docling、PDF だけの 6 手法の成否と良い点・弱い点を並べ、8/8 を達成した原本 XML を赤い太枠で囲んだ比較図">
+<figcaption>全 8 パターンを取れたのは赤枠の原本 XML（8/8）だけでした。他の手法は図形や「セルに配置」画像などで抜けが出ます。</figcaption>
+</figure>
+<p>原本 XML は自前で読み取り処理を書く手間がかかるものの、位置も指す先も漏れなく取得できます。他のツールは吹き出しの先端や「セルに配置」画像、グラフの参照範囲のいずれかが抜け落ちました。</p>
+<h2>うまくいかなかった 2 つの例</h2>
+<h3>Calc の HTML 出力は図形が指す行を失う</h3>
+<figure>
+<p class="fig-title">Calc の HTML では図形が指す行が消える</p>
+<img src="img/v3/p3-fail-calc-html.png" alt="元のシートでは吹き出しが 7 月、矢印が 10 月を指しているのに対し、Calc で HTML に変換すると吹き出しと矢印が表の下に落ち、ボックスと矢印も分離する比較図">
+<figcaption>吹き出しや矢印は表から切り離されて下に落ち、文字も画像になってテキストとして読めなくなります。</figcaption>
+</figure>
+<p>Calc で HTML へ変換すると、図形が別々の画像に書き出されて表との位置関係が失われます。</p>
+<h3>「セルに配置」した画像は Calc で <code>#VALUE!</code> になる</h3>
+<figure>
+<p class="fig-title">「セルに配置」した画像は Calc では #VALUE! になる</p>
+<img src="img/v3/p3-fail-incell-value.png" alt="Excel での見え方の再現図ではセルに配置の列に画像が収まっているのに対し、Calc で開いて PDF にするとすべて #VALUE! になる比較図">
+<figcaption>Calc 7.4 は「セルに配置」形式に対応しておらず、PDF でも HTML でも #VALUE! に置き換わります。</figcaption>
+</figure>
+<p>「セルに配置」画像は PDF・HTML・openpyxl のいずれでも画像として扱えず、取り出せたのは原本 XML と Docling だけでした。また、PDF だけで行を推定する方法もページまたぎや行高さの違いで紐づけが崩れます。</p>
+<h2>レイアウトも渡したいときのハイブリッド切り出し</h2>
+<p>テキストだけでなく写真やグラフのレイアウト自体も画像対応の生成 AI や確認画面へ渡したいときは、<strong>原本 XML で行を決め、画像パーツだけ Calc の PDF から切り出す</strong>方法が機能します。</p>
+<figure>
+<p class="fig-title">レイアウトも渡したいときのハイブリッド切り出し</p>
+<img src="img/v3/p3-hybrid-layout-success.png" alt="原本 XML で行を決め、Calc の PDF から FODS の列幅・行の高さで切り抜いて行データに添える流れと抽出結果を示した図">
+<figcaption>写真・承認印・「セルに配置」画像や各行への注記が、正しい行データとセットで揃います。</figcaption>
+</figure>
+<p>注意点として、Calc は Excel の列幅換算より広く描画する傾向があるため、Excel 換算のまま切り出し枠を計算すると位置がずれます（IoU 平均 0.65）。Calc が FODS に書き出した実際の列幅・行高さで座標を合わせ直すと、元の位置とほぼ一致して切り出せました（IoU 平均 0.94）。PDF に出ない「セルに配置」画像だけは、<code>.xlsx</code> 内の画像ファイルをそのまま取り出します。</p>
+<h2><code>.xlsx</code> の中身で処理を振り分ける判定フロー</h2>
+<p>大量の Excel を自動で処理するときは、<code>.xlsx</code> を ZIP として開いて中のファイル名と XML の印を調べるだけで、Excel も Calc も起動せずに処理を振り分けられます。複数の条件に当てはまるシートは、該当する処理を組み合わせます。</p>
+<figure>
+<p class="fig-title">.xlsx の中身で読み方を振り分ける判定フロー</p>
+<img src="img/v3/p3-decision-all.png" alt="xl/drawings 等の有無で原本 XML、mergeCell の有無で結合範囲補完、数式や書式の有無で Calc→FODS、hidden や印刷範囲外の有無で事前除外を選ぶ一連の判定フロー図">
+<figcaption>ファイル内部の XML を見て該当する処理をすべて組み合わせます。どれもなければ openpyxl で直接読むだけで済みます。</figcaption>
+</figure>
+<p>運用上どうしても PDF が必要な場合だけ第 1 回の設定を組み合わせ、自動で決めきれない例外的な集計行などだけを人の確認に回す設計にしておくと、RAG の取り込み品質を安定させられます。</p>
+<p class="series">シリーズ「Excel×RAG 実践ガイド」全 3 回：<br>第 1 回：<a href="part1-excel-pdf.html">印刷前提でない Excel を PDF にするとどう崩れるか</a> ／ 第 2 回：<a href="part2-rag-extract.html">RAG に入れる Excel は PDF にせず直接読むべきか</a> ／ 第 3 回：Excel の画像・グラフ・吹き出しを正しい行に紐づける（この記事）</p>
+</main>
+</body>
+</html>
